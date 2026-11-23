@@ -8,4 +8,5 @@ fi
 
 bun knip
 bun biome check --write --staged --no-errors-on-unmatched
+bun run routes:generate
 bun tsc --noEmit
