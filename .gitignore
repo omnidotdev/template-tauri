@@ -20,3 +20,7 @@ src/routeTree.gen.ts
 
 # Tauri
 src-tauri/gen
+
+# Native launch smoke test output (scripts/smoke*.sh)
+smoke-ios
+smoke-android

@@ -1,0 +1,202 @@
+name: Native Smoke 📱
+
+# Launch smoke test for the native mobile apps: build the same patched native
+# project a store build ships (scripts/prepareIos.sh, scripts/prepareAndroid.sh),
+# install it fresh on an iOS simulator and an Android emulator, and fail if the
+# app dies at cold launch, on resume from the background, or on a kill and
+# relaunch. Catches launch crashes in CI instead of in App Review, which rejects
+# an app that crashes at launch
+#
+# Runs on PRs that touch the native shell, on demand, and as a reusable gate: a
+# store build workflow should call it and only build when it passed, as sketched
+#
+#   smoke:
+#     if: ${{ !inputs.skip_smoke }} # emergency-only escape hatch
+#     uses: ./.github/workflows/native-smoke.yml
+#     with: { platform: both }
+#     secrets: inherit
+#   ios:
+#     needs: smoke
+#     if: ${{ !cancelled() && (needs.smoke.result == 'success' || needs.smoke.result == 'skipped') }}
+on:
+  pull_request:
+    paths:
+      - "src-tauri/**"
+      - "app-icon.png"
+      - "scripts/patch*"
+      - "scripts/prepare*"
+      - "scripts/smoke*"
+      - "scripts/scaffoldForCi.sh"
+      - "scripts/*.rb"
+      - "Gemfile*"
+      - ".github/workflows/native-smoke.yml"
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Platform(s) to smoke test"
+        type: choice
+        options: [both, ios, android]
+        default: both
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        default: both
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.platform || 'both' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ios:
+    name: iOS simulator 🍎
+    if: ${{ (inputs.platform || 'both') != 'android' }}
+    # Xcode 27 (iOS 27 SDK), which App Store Connect requires from April 2027,
+    # so the simulator also runs the newest iOS that App Review tests on
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # pin Bun so the toolchain does not drift with floating latest
+          bun-version-file: package.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+          # swift-rs needs llvm-objcopy on Xcode 27 to export the plugins'
+          # @_cdecl init symbols; without it every init_plugin_* is undefined
+          components: llvm-tools
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # The xcodeproj gem drives the Firebase project fixes in prepareIos.sh
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: ${{ hashFiles('Gemfile') != '' }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Scaffold template for native build
+        run: scripts/scaffoldForCi.sh
+
+      # Tauri reads the signing team from APPLE_DEVELOPMENT_TEAM; export it only
+      # when the secret exists, since an empty team is not the same as none
+      - name: Signing team
+        env:
+          TEAM: ${{ secrets.APPLE_DEV_TEAM_ID }}
+        run: |
+          if [ -n "$TEAM" ]; then echo "APPLE_DEVELOPMENT_TEAM=$TEAM" >> "$GITHUB_ENV"; fi
+
+      - name: Prepare iOS project
+        run: scripts/prepareIos.sh
+
+      # Release profile, like a store build, but for the simulator and unsigned
+      - name: Build for the simulator
+        run: bun tauri ios build --target aarch64-sim --no-sign
+
+      - name: Launch smoke test
+        run: |
+          APP="$(find src-tauri/gen/apple/build -maxdepth 2 -name '*.app' -type d | head -1)"
+          echo "App: $APP"
+          scripts/smokeIos.sh "$APP"
+
+      - name: Upload screenshots and crash reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-ios
+          path: smoke-ios
+          if-no-files-found: ignore
+
+  android:
+    name: Android emulator 🤖
+    if: ${{ (inputs.platform || 'both') != 'ios' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # The NDK build plus a multi-GB emulator userdata partition overflow the
+      # stock runner disk, so drop toolchains this job never uses
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
+
+      - uses: actions/checkout@v6
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # pin Bun so the toolchain does not drift with floating latest
+          bun-version-file: package.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Scaffold template for native build
+        run: scripts/scaffoldForCi.sh
+
+      # A release build (minified, release profile) like a store build, signed
+      # with a throwaway key so the emulator can install it
+      - name: Throwaway signing key
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/smoke.p12" -storetype PKCS12 \
+            -alias release -keyalg RSA -keysize 2048 -validity 2 \
+            -storepass smokepass -keypass smokepass -dname "CN=smoke"
+          echo "ANDROID_KEYSTORE_BASE64=$(base64 -w0 "$RUNNER_TEMP/smoke.p12")" >> "$GITHUB_ENV"
+
+      - name: Prepare Android project
+        run: scripts/prepareAndroid.sh
+        env:
+          ANDROID_KEYSTORE_PASSWORD: smokepass
+          ANDROID_KEY_ALIAS: release
+
+      - name: Build the emulator APK
+        run: |
+          bun tauri android build --apk --target x86_64
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)"
+          echo "APK: $APK"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: scripts/smokeAndroid.sh "$APK"
+
+      - name: Upload screenshots and crash log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-android
+          path: smoke-android
+          if-no-files-found: ignore

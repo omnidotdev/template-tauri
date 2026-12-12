@@ -1,3 +1,6 @@
+// The tray and menu exist on desktop only, so importing them unconditionally
+// breaks the iOS and Android builds
+#[cfg(desktop)]
 use tauri::{
     Manager,
     menu::{Menu, MenuItem},
@@ -21,6 +24,7 @@ fn get_system_info() -> serde_json::Value {
 }
 
 /// Setup system tray with menu.
+#[cfg(desktop)]
 fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
