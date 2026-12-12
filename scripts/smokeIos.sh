@@ -26,13 +26,24 @@ if [ -f "$APP/GoogleService-Info.plist" ]; then
 fi
 
 # Newest available iPhone simulator on the newest installed runtime
-UDID="$(xcrun simctl list devices available -j | python3 -c '
+UDID="$(xcrun simctl list -j | python3 -c '
 import json, sys
-devices = json.load(sys.stdin)["devices"]
-runtimes = sorted((r for r in devices if "iOS" in r), key=lambda r: [int(p) for p in r.rsplit("iOS-", 1)[1].split("-")])
-phones = [d for d in devices[runtimes[-1]] if d["name"].startswith("iPhone")]
-print(phones[-1]["udid"])
+data = json.load(sys.stdin)
+runtimes = [r for r in data["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
+runtimes.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
+for runtime in reversed(runtimes):
+    phones = [
+        d for d in data["devices"].get(runtime["identifier"], [])
+        if d.get("isAvailable") and d["name"].startswith("iPhone")
+    ]
+    if phones:
+        print(phones[-1]["udid"])
+        break
 ')"
+if [ -z "$UDID" ]; then
+  echo "::error::No available iPhone simulator"
+  exit 1
+fi
 echo "Simulator: $(xcrun simctl list devices | grep "$UDID")"
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null

@@ -51,8 +51,9 @@ jobs:
   ios:
     name: iOS simulator 🍎
     if: ${{ (inputs.platform || 'both') != 'android' }}
-    # Xcode 26 (iOS 26 SDK), the minimum App Store Connect accepts for uploads
-    runs-on: macos-26
+    # Xcode 27 (iOS 27 SDK), which App Store Connect requires from April 2027,
+    # so the simulator also runs the newest iOS that App Review tests on
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -65,6 +66,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios-sim
+          # swift-rs needs llvm-objcopy on Xcode 27 to export the plugins'
+          # @_cdecl init symbols; without it every init_plugin_* is undefined
+          components: llvm-tools
 
       - uses: Swatinem/rust-cache@v2
         with:
