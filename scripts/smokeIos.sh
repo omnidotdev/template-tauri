@@ -14,6 +14,17 @@ EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
 REPORTS="$HOME/Library/Logs/DiagnosticReports"
 mkdir -p "$OUT" "$REPORTS"
 
+# Static check: with Firebase bundled, the binary must carry the GoogleUtilities
+# NSData category Firebase calls at launch. If the linker drops it, the app
+# aborts on a real device (the simulator may never reach that call)
+if [ -f "$APP/GoogleService-Info.plist" ]; then
+  if ! otool -ov "$APP/$EXE" | grep -q "GULGzip"; then
+    echo "::error::$EXE is missing the NSData (GULGzip) category, so Firebase would crash at launch. Is scripts/forceLinkIosGzipCategory.rb applied?"
+    exit 1
+  fi
+  echo "ok: NSData (GULGzip) category is linked"
+fi
+
 # Newest available iPhone simulator on the newest installed runtime
 UDID="$(xcrun simctl list devices available -j | python3 -c '
 import json, sys

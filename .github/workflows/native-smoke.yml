@@ -27,6 +27,7 @@ on:
       - "scripts/prepare*"
       - "scripts/smoke*"
       - "scripts/scaffoldForCi.sh"
+      - "scripts/*.rb"
       - "Gemfile*"
       - ".github/workflows/native-smoke.yml"
   workflow_dispatch:
@@ -68,6 +69,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+
+      # The xcodeproj gem drives the Firebase project fixes in prepareIos.sh
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: ${{ hashFiles('Gemfile') != '' }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

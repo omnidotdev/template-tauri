@@ -5,7 +5,8 @@
 # the same native project that ships. Add product patches here, not in a
 # workflow, so both paths pick them up
 #
-# macOS only
+# macOS only. Firebase fixes apply only when a patch has already placed a
+# GoogleService-Info.plist in the app group, so apps without Firebase skip them
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,4 +19,34 @@ if [ -f app-icon.png ]; then
   bun tauri icon app-icon.png
 else
   echo "prepareIos: no app-icon.png, keeping the default app icon"
+fi
+
+# Add product patches that write into gen/apple here (e.g. one that drops a
+# GoogleService-Info.plist into the app group), before the Firebase fixes below
+
+if compgen -G "src-tauri/gen/apple/*_iOS/GoogleService-Info.plist" >/dev/null; then
+  # The Firebase scripts edit the pbxproj through the xcodeproj gem
+  if [ -f Gemfile ]; then
+    ruby_cmd=(bundle exec ruby)
+  else
+    gem list -i xcodeproj >/dev/null || gem install --no-document xcodeproj
+    ruby_cmd=(ruby)
+  fi
+  pbxproj="$(compgen -G "src-tauri/gen/apple/*.xcodeproj/project.pbxproj")"
+
+  # A plist on disk is not bundled unless it is a target resource, and Firebase
+  # crashes at launch without it. Fail here, before the costly compile
+  "${ruby_cmd[@]}" scripts/addIosPlistToTarget.rb
+  if ! grep -q "GoogleService-Info.plist" "$pbxproj"; then
+    echo "::error::GoogleService-Info.plist is not referenced in the pbxproj after the add step"
+    exit 1
+  fi
+
+  # Keep Firebase's NSData gzip category in the binary, or Firebase aborts on
+  # its first request after launch; see the script
+  "${ruby_cmd[@]}" scripts/forceLinkIosGzipCategory.rb
+  if ! grep -q -- '_GULNSDataZlibErrorDomain' "$pbxproj"; then
+    echo "::error::the GULGzip force-link flag is missing from OTHER_LDFLAGS after the add step"
+    exit 1
+  fi
 fi
