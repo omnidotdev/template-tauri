@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Launch smoke test for the iOS app on a fresh simulator. Fails when the app
+# dies at cold launch, on resume from the background, or on a kill and
+# relaunch. Writes screenshots and any crash reports to $SMOKE_OUT (default
+# smoke-ios/) for upload as a CI artifact
+#
+# Usage (macOS): scripts/smokeIos.sh path/to/App.app
+set -euo pipefail
+
+APP="${1:?usage: smokeIos.sh path/to/App.app}"
+OUT="${SMOKE_OUT:-smoke-ios}"
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
+REPORTS="$HOME/Library/Logs/DiagnosticReports"
+mkdir -p "$OUT" "$REPORTS"
+
+# Newest available iPhone simulator on the newest installed runtime
+UDID="$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"]
+runtimes = sorted((r for r in devices if "iOS" in r), key=lambda r: [int(p) for p in r.rsplit("iOS-", 1)[1].split("-")])
+phones = [d for d in devices[runtimes[-1]] if d["name"].startswith("iPhone")]
+print(phones[-1]["udid"])
+')"
+echo "Simulator: $(xcrun simctl list devices | grep "$UDID")"
+xcrun simctl boot "$UDID" 2>/dev/null || true
+xcrun simctl bootstatus "$UDID" -b >/dev/null
+
+# Fresh install, like a reviewer's device
+xcrun simctl uninstall "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+xcrun simctl install "$UDID" "$APP"
+
+# Succeed when the app has no crash report; otherwise copy them to $OUT and fail
+no_crash_reports() {
+  local found=0
+  for report in "$REPORTS"/"$EXE"*; do
+    [ -e "$report" ] || continue
+    found=1
+    cp "$report" "$OUT/"
+    echo "::group::Crash report $(basename "$report")"
+    head -n 120 "$report"
+    echo "::endgroup::"
+  done
+  return "$found"
+}
+
+# Fail unless the app process is still running after $2 seconds
+expect_alive() {
+  local stage="$1" wait="$2" pid="$3"
+  sleep "$wait"
+  xcrun simctl io "$UDID" screenshot "$OUT/$stage.png" >/dev/null 2>&1 || true
+  if ! kill -0 "$pid" 2>/dev/null || ! no_crash_reports; then
+    echo "::error::$EXE crashed during '$stage'"
+    xcrun simctl spawn "$UDID" log show --last 3m --style compact \
+      --predicate "process == \"$EXE\"" >"$OUT/$stage.log" 2>&1 || true
+    tail -n 80 "$OUT/$stage.log" || true
+    exit 1
+  fi
+  echo "ok: $stage (pid $pid alive after ${wait}s)"
+}
+
+launch() {
+  xcrun simctl launch "$UDID" "$BUNDLE_ID" | awk '{print $NF}'
+}
+
+# 1. Cold launch, long enough for the web app to boot and run its startup work
+PID="$(launch)"
+expect_alive "cold-launch" 45 "$PID"
+
+# 2. Background it (work keyed on the page going hidden runs here), then come
+# back
+xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null
+sleep 10
+PID="$(launch)"
+expect_alive "resume" 15 "$PID"
+
+# 3. Kill and relaunch, which loads whatever the first runs left behind
+xcrun simctl terminate "$UDID" "$BUNDLE_ID"
+sleep 2
+PID="$(launch)"
+expect_alive "relaunch" 30 "$PID"
+
+echo "iOS launch smoke test passed"
