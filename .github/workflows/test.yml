@@ -49,6 +49,9 @@ jobs:
       - name: TypeScript
         run: bun tsc --noEmit
 
+      - name: Unit tests
+        run: bun run test
+
       # Fill the template placeholders and generate icons so the crate builds;
       # both halves skip themselves in a generated project (see the script)
       - name: Scaffold template for native build
