@@ -13,6 +13,8 @@ BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.p
 EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
 REPORTS="$HOME/Library/Logs/DiagnosticReports"
 mkdir -p "$OUT" "$REPORTS"
+# Absolute, since simctl resolves the --stdout/--stderr paths itself
+OUT="$(cd "$OUT" && pwd)"
 
 # Static check: with Firebase bundled, the binary must carry the GoogleUtilities
 # NSData category Firebase calls at launch. If the linker drops it, the app
@@ -76,13 +78,20 @@ expect_alive() {
     xcrun simctl spawn "$UDID" log show --last 3m --style compact \
       --predicate "process == \"$EXE\"" >"$OUT/$stage.log" 2>&1 || true
     tail -n 80 "$OUT/$stage.log" || true
+    # A Rust panic or an early exit leaves no crash report, only output
+    echo "::group::App stdout/stderr"
+    cat "$OUT/app-output.log" 2>/dev/null || true
+    echo "::endgroup::"
     exit 1
   fi
   echo "ok: $stage (pid $pid alive after ${wait}s)"
 }
 
+# Capture the app's stdout/stderr too: a Rust panic or an early exit leaves no
+# crash report, and the system log redacts most of what the app says
 launch() {
-  xcrun simctl launch "$UDID" "$BUNDLE_ID" | awk '{print $NF}'
+  xcrun simctl launch --stdout="$OUT/app-output.log" --stderr="$OUT/app-output.log" \
+    "$UDID" "$BUNDLE_ID" | awk '{print $NF}'
 }
 
 # 1. Cold launch, long enough for the web app to boot and run its startup work
