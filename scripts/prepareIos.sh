@@ -33,7 +33,7 @@ else
 fi
 pbxproj="$(compgen -G "src-tauri/gen/apple/*.xcodeproj/project.pbxproj")"
 
-# iPhone-only: an iPad build traps at launch on the iOS 27 SDK; see the script
+# iPhone-only until an iPad layout is designed and tested; see the script
 "${ruby_cmd[@]}" scripts/setIosIphoneOnly.rb
 if grep -qE 'TARGETED_DEVICE_FAMILY = "?1,2"?;' "$pbxproj"; then
   echo "::error::the iOS project still targets iPad after the iPhone-only step"

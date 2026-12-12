@@ -2,10 +2,7 @@
 # Make the iOS app target iPhone-only (TARGETED_DEVICE_FAMILY = 1).
 #
 # Why: `tauri ios init` regenerates gen/apple (gitignored) with the default
-# iPhone + iPad family ("1,2"), and an iPad build traps at launch on the iOS 27
-# SDK: UIKit requires an iPad app to adopt the UIScene lifecycle through a
-# static scene manifest, which the generated project lacks
-# (tauri-apps/tauri#15719). Declaring iPad also makes App Store Connect require
+# iPhone + iPad family ("1,2"). Declaring iPad makes App Store Connect require
 # 13" iPad screenshots and has App Review exercise an iPad layout the app was
 # never designed for. Apple lets an app ADD iPad support in a later update but
 # never remove it once shipped, so iPhone-only keeps both options open. iPads

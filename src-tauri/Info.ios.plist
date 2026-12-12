@@ -9,6 +9,28 @@
 	     plugin if the app never reads location -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your location is used to show nearby content.</string>
+	<!-- The iOS 27 SDK traps at launch (NoSceneLifecycleAdoption) unless the app
+	     adopts the UIScene lifecycle in its static Info.plist. Name tao's scene
+	     delegate here: an empty UISceneConfigurations still traps, and tao only
+	     attaches its scene delegate when multiple scenes are on
+	     (tauri-apps/tauri#15719) -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>TaoSceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<!-- Standard HTTPS/TLS only (exempt encryption). Without this every uploaded
 	     build waits at "Missing Compliance" in App Store Connect -->
 	<key>ITSAppUsesNonExemptEncryption</key>

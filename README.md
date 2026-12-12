@@ -125,12 +125,12 @@ When adding a store build:
   Firebase crashes at launch. Never fix the latter with `-ObjC`: every Tauri
   plugin archive carries its own Tauri Swift runtime, so it fails with hundreds
   of duplicate symbols
-- iOS builds are iPhone-only (`scripts/setIosIphoneOnly.rb`). On the iOS 27 SDK
-  an iPad build traps at launch until the app adopts the UIScene lifecycle
-  through a static `UIApplicationSceneManifest` naming tao's `TaoSceneDelegate`
-  (tauri-apps/tauri#15719). Apple lets an app add iPad support later but never
-  remove it, so add iPad only once its layout is designed and tested, together
-  with that manifest
+- iOS builds are iPhone-only (`scripts/setIosIphoneOnly.rb`). Apple lets an app
+  add iPad support later but never remove it, so add iPad only once its layout
+  is designed and tested
+- `src-tauri/Info.ios.plist` declares a static `UIApplicationSceneManifest`
+  naming tao's `TaoSceneDelegate`. Apps built with the iOS 27 SDK trap at launch
+  without it (tauri-apps/tauri#15719); keep it when editing that file
 - Gate any native code that needs a bundled config (such as a push plugin) on
   the config file being present at build time, so a build without it never
   registers the plugin and crashes at launch
