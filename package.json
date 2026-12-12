@@ -25,11 +25,12 @@
     "tauri:android:init": "tauri android init",
     "tauri:android:dev": "tauri android dev",
     "tauri:android:build": "tauri android build",
+    "ios:check-entitlements": "bun scripts/checkIosEntitlements.ts",
     "format": "biome format --write",
     "lint": "biome lint",
     "check": "biome check --diagnostic-level=error src",
     "knip": "knip-bun --tags=-knipignore",
-    "test": "bun test src",
+    "test": "bun test src scripts",
     "version": "changeset version && bun scripts/syncVersion.ts",
     "prepare": "husky"
   },

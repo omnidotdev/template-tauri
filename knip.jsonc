@@ -11,7 +11,8 @@
     "src/main.tsx",
     "src/routes/**/*.tsx",
     "src/**/*.test.ts",
-    "scripts/*.ts"
+    "scripts/*.ts",
+    "scripts/**/*.test.ts"
   ],
   // src/routeTree.gen.ts is generated and gitignored, so the import of it in
   // src/router.tsx is unresolved on a clean checkout; that is expected.
