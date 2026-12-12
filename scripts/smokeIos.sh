@@ -15,6 +15,8 @@ REPORTS="$HOME/Library/Logs/DiagnosticReports"
 mkdir -p "$OUT" "$REPORTS"
 # Absolute, since simctl resolves the --stdout/--stderr paths itself
 OUT="$(cd "$OUT" && pwd)"
+# Reports and logs newer than this belong to this run
+touch "$OUT/.start"
 
 # Static check: with Firebase bundled, the binary must carry the GoogleUtilities
 # NSData category Firebase calls at launch. If the linker drops it, the app
@@ -27,19 +29,25 @@ if [ -f "$APP/GoogleService-Info.plist" ]; then
   echo "ok: NSData (GULGzip) category is linked"
 fi
 
-# Newest available iPhone simulator on the newest installed runtime
+# An available iPhone simulator on the newest installed runtime, preferring a
+# standard model ("iPhone 18 Pro"): the device list order varies between
+# runners, and an unusual model (a multi-display one) booted for minutes and
+# could not be screenshotted
 UDID="$(xcrun simctl list -j | python3 -c '
-import json, sys
+import json, re, sys
 data = json.load(sys.stdin)
 runtimes = [r for r in data["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
 runtimes.sort(key=lambda r: [int(p) for p in r["version"].split(".")])
+standard = re.compile(r"^iPhone \d+( Pro)?$")
 for runtime in reversed(runtimes):
     phones = [
         d for d in data["devices"].get(runtime["identifier"], [])
         if d.get("isAvailable") and d["name"].startswith("iPhone")
     ]
     if phones:
-        print(phones[-1]["udid"])
+        preferred = [d for d in phones if standard.match(d["name"])] or phones
+        preferred.sort(key=lambda d: [int(n) for n in re.findall(r"\d+", d["name"])] or [0])
+        print(preferred[-1]["udid"])
         break
 ')"
 if [ -z "$UDID" ]; then
@@ -85,6 +93,21 @@ expect_alive() {
     xcrun simctl spawn "$UDID" log show --last 3m --style compact \
       --predicate "process != \"$EXE\" AND (eventMessage CONTAINS \"$EXE\" OR eventMessage CONTAINS \"$BUNDLE_ID\")" \
       2>&1 | tee "$OUT/$stage-system.log" | tail -n 60 || true
+    echo "::endgroup::"
+    # Crash reports can land late or under another name (a .ips named for
+    # the process, or in the simulator's own log dir), so search every
+    # report written since the run started for this app
+    sleep 10
+    echo "::group::Crash reports since start"
+    find "$REPORTS" "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs" \
+      -type f -newer "$OUT/.start" 2>/dev/null |
+      while read -r report; do
+        if grep -qE "$BUNDLE_ID|$EXE" "$report" 2>/dev/null; then
+          cp "$report" "$OUT/" 2>/dev/null || true
+          echo "--- $report"
+          head -n 150 "$report"
+        fi
+      done
     echo "::endgroup::"
     # A Rust panic or an early exit leaves no crash report, only output
     echo "::group::App stdout/stderr"
