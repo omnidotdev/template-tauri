@@ -24,15 +24,23 @@ fi
 # Add product patches that write into gen/apple here (e.g. one that drops a
 # GoogleService-Info.plist into the app group), before the Firebase fixes below
 
+# The patch scripts edit the pbxproj through the xcodeproj gem
+if [ -f Gemfile ]; then
+  ruby_cmd=(bundle exec ruby)
+else
+  gem list -i xcodeproj >/dev/null || gem install --no-document xcodeproj
+  ruby_cmd=(ruby)
+fi
+pbxproj="$(compgen -G "src-tauri/gen/apple/*.xcodeproj/project.pbxproj")"
+
+# iPhone-only: an iPad build traps at launch on the iOS 27 SDK; see the script
+"${ruby_cmd[@]}" scripts/setIosIphoneOnly.rb
+if grep -qE 'TARGETED_DEVICE_FAMILY = "?1,2"?;' "$pbxproj"; then
+  echo "::error::the iOS project still targets iPad after the iPhone-only step"
+  exit 1
+fi
+
 if compgen -G "src-tauri/gen/apple/*_iOS/GoogleService-Info.plist" >/dev/null; then
-  # The Firebase scripts edit the pbxproj through the xcodeproj gem
-  if [ -f Gemfile ]; then
-    ruby_cmd=(bundle exec ruby)
-  else
-    gem list -i xcodeproj >/dev/null || gem install --no-document xcodeproj
-    ruby_cmd=(ruby)
-  fi
-  pbxproj="$(compgen -G "src-tauri/gen/apple/*.xcodeproj/project.pbxproj")"
 
   # A plist on disk is not bundled unless it is a target resource, and Firebase
   # crashes at launch without it. Fail here, before the costly compile
