@@ -78,6 +78,14 @@ expect_alive() {
     xcrun simctl spawn "$UDID" log show --last 3m --style compact \
       --predicate "process == \"$EXE\"" >"$OUT/$stage.log" 2>&1 || true
     tail -n 80 "$OUT/$stage.log" || true
+    # A process the system tears down (a launch watchdog, a scene or
+    # entitlement failure) leaves no crash report; the daemons that end it
+    # log why
+    echo "::group::System log mentioning $EXE"
+    xcrun simctl spawn "$UDID" log show --last 3m --style compact \
+      --predicate "process != \"$EXE\" AND (eventMessage CONTAINS \"$EXE\" OR eventMessage CONTAINS \"$BUNDLE_ID\")" \
+      2>&1 | tee "$OUT/$stage-system.log" | tail -n 60 || true
+    echo "::endgroup::"
     # A Rust panic or an early exit leaves no crash report, only output
     echo "::group::App stdout/stderr"
     cat "$OUT/app-output.log" 2>/dev/null || true
