@@ -15,9 +15,48 @@
     <!-- .ico fallback for surfaces that don't read SVG favicons (link previews, iMessage) -->
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <!-- Boot splash (see src/lib/bootSplash.ts): painted from the first frame so
+         a cold start never shows a blank page and then the first screen popping
+         in. The background matches the app's so nothing flashes. Keep the fade
+         duration in step with BOOT_SPLASH_FADE_MS -->
+    <style>
+      html,
+      body {
+        background: #09090b;
+      }
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #09090b;
+        transition: opacity 0.3s ease;
+      }
+      #boot-splash.boot-splash-hide {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #boot-splash img {
+        width: 72px;
+        height: 72px;
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-splash" aria-hidden="true">
+      <img src="/favicon.svg" alt="" />
+    </div>
     <div id="root"></div>
+    <!-- Safety net: if the app never boots, uncover the page rather than trap
+         the user on the splash -->
+    <script>
+      setTimeout(function () {
+        var splash = document.getElementById("boot-splash");
+        if (splash) splash.remove();
+      }, 8000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

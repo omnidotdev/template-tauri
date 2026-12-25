@@ -6,6 +6,7 @@ Cross-platform desktop and mobile application built with [Tauri](https://tauri.a
 
 - 🌐 **Cross-Platform**: Desktop (Windows, macOS, Linux) and Mobile (iOS, Android) support
 - 🎨 **Custom Titlebar**: Native-feeling window controls
+- 🚀 **Boot Splash**: Covers the cold start so the first screen fades in instead of popping in over a blank page (swap the mark and color in `index.html`)
 - 📥 **System Tray**: Background operation with menu
 - 🔄 **Auto-Updater**: Built-in update mechanism (desktop)
 - 📱 **Mobile Plugins**: Geolocation, notifications, deep links, and opener wired for iOS + Android
